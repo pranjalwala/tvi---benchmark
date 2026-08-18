@@ -3,6 +3,13 @@
 # Copy this file to configs/my_lab.yaml and fill in YOUR values.
 # The benchmark code reads ALL device parameters from this file.
 # Nothing is hardcoded in the Python source.
+#
+# Please Note : all scripts default --config to this template file. If you
+# copy this to configs/my_lab.yaml, remember to pass
+# --config configs/my_lab.yaml on every run — otherwise your edits here
+# are silently ignored and the scripts run against these placeholder
+# values. The scripts now warn when they detect the placeholder
+# "MyScannerModel" / "MyPrinterModel" labels, but it's easy to miss.
 # ------------------------------------------------------------------
 
 scanner:
@@ -25,7 +32,11 @@ scanner:
     Y: 2   # Blue channel is complementary to Yellow
 
   # Maximum raw integer value for this bit depth (2^bit_depth - 1).
-  # Leave as null to auto-compute from bit_depth.
+  # Leave as null to auto-compute from bit_depth. If set, this value is
+  # now actually honored by the identity-calibration fallback in
+  # scripts/measure_tvi_from_scan.py and scripts/batch_measure_tvi.py
+  # (via tvi.calibration.scanner_linearization.resolve_max_raw_value).
+  # Previously this field was documented but silently ignored.
   max_raw_value: null
 
 printer:
@@ -89,6 +100,12 @@ yule_nielsen:
   n_max: 4.0
 
   # Initial guess for n (overridden by ink_type heuristic if null).
+  # NOTE: no ink_type-based heuristic is currently implemented anywhere
+  # in the codebase, and fit_yule_nielsen_n() does not accept an n_init
+  # argument at all — it uses scipy's bounded Brent search over
+  # [n_min, n_max], which does not need a starting guess. This field is
+  # effectively a no-op today; treat it as reserved for a future
+  # heuristic rather than a currently-respected setting.
   n_init: null
 
 output:

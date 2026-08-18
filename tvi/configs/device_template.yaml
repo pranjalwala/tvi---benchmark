@@ -3,6 +3,17 @@
 # Copy this file to configs/my_lab.yaml and fill in YOUR values.
 # The benchmark code reads ALL device parameters from this file.
 # Nothing is hardcoded in the Python source.
+#
+# NOTE: This nested copy (tvi/configs/device_template.yaml) previously
+# diverged from the canonical configs/device_template.yaml (capture_dpi
+# 1200 vs 2400) — a stale/unused duplicate that risked being edited by
+# mistake. It has been aligned to match the canonical copy. All scripts
+# default --config to "configs/device_template.yaml" (repo root), so
+# that is the one that should actually be edited/copied for real runs;
+# this nested tvi/configs/ copy is not referenced by any script and is
+# kept only for reference / packaging convenience. Deleting this could also be
+# an option worth considering, since I don't know the author's intentions with keeping
+# a duplicate, I'll let it be.
 # ------------------------------------------------------------------
 
 scanner:
@@ -11,7 +22,7 @@ scanner:
 
   # Optical resolution actually used for capture (dpi).
   # Must match the resolution setting used when scanning the sheets.
-  capture_dpi: 1200
+  capture_dpi: 2400
 
   # Bit depth per channel of the raw TIFF (8 or 16).
   bit_depth: 16
@@ -25,7 +36,10 @@ scanner:
     Y: 2   # Blue channel is complementary to Yellow
 
   # Maximum raw integer value for this bit depth (2^bit_depth - 1).
-  # Leave as null to auto-compute from bit_depth.
+  # Leave as null to auto-compute from bit_depth. If set, this value is
+  # now actually honored by the identity-calibration fallback in
+  # scripts/measure_tvi_from_scan.py and scripts/batch_measure_tvi.py
+  # (via tvi.calibration.scanner_linearization.resolve_max_raw_value).
   max_raw_value: null
 
 printer:
@@ -89,6 +103,12 @@ yule_nielsen:
   n_max: 4.0
 
   # Initial guess for n (overridden by ink_type heuristic if null).
+  # NOTE: no ink_type-based heuristic is currently implemented anywhere
+  # in the codebase, and fit_yule_nielsen_n() does not accept an n_init
+  # argument at all — it uses scipy's bounded Brent search over
+  # [n_min, n_max], which does not need a starting guess. This field is
+  # effectively a no-op today; treat it as reserved for a future
+  # heuristic rather than a currently-respected setting.
   n_init: null
 
 output:

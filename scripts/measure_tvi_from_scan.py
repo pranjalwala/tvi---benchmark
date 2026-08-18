@@ -59,7 +59,8 @@ log = logging.getLogger("measure_tvi")
 DEMO_CONFIG = {
     "printer": {"label": "Demo", "print_dpi": 200, "channels": ["C", "M", "Y", "K"]},
     "scanner": {"capture_dpi": 200, "bit_depth": 8,
-                "channel_map": {"K": 1, "C": 0, "M": 1, "Y": 2}},
+                "channel_map": {"K": 1, "C": 0, "M": 1, "Y": 2},
+                "max_raw_value": None},
     "measurement": {"tone_steps": [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100],
                     "patch_erosion_margin": 0.10, "n_fiducials": 4,
                     "n_sheets": 3, "n_scans": 3},
@@ -69,6 +70,8 @@ DEMO_CONFIG = {
     "yule_nielsen": {"fit_steps": [70, 80, 90], "n_min": 1.0, "n_max": 4.0, "n_init": None},
     "output": {"results_dir": "results", "ci_level": 0.95},
 }
+
+_TEMPLATE_PLACEHOLDER_LABELS = {"MyScannerModel", "MyPrinterModel"}
 
 
 def parse_args() -> argparse.Namespace:
@@ -98,16 +101,40 @@ def parse_args() -> argparse.Namespace:
     return p.parse_args()
 
 
-def identity_calibration(bit_depth: int):
+def _warn_if_template_config(config: dict, config_path: str) -> None:
+    """
+    Warn loudly if the loaded config still carries the placeholder labels
+    from configs/device_template.yaml. --config defaults to that template,
+    so a user who forgets to point --config at their edited copy would
+    otherwise silently run against placeholder device parameters.
+    """
+    scanner_label = config.get("scanner", {}).get("label")
+    printer_label = config.get("printer", {}).get("label")
+    if scanner_label in _TEMPLATE_PLACEHOLDER_LABELS or printer_label in _TEMPLATE_PLACEHOLDER_LABELS:
+        log.warning(
+            "Config '%s' still has placeholder device_template.yaml labels "
+            "(scanner=%r, printer=%r). If this wasn't intentional, copy "
+            "configs/device_template.yaml to configs/my_lab.yaml, fill in "
+            "your real device parameters, and pass --config configs/my_lab.yaml.",
+            config_path, scanner_label, printer_label,
+        )
+
+
+def identity_calibration(config: dict):
     """
     Fall-back scanner calibration when no step wedge is available.
 
     Assumes raw scanner counts are already linear and maps
-    [0, max_val] → [0, 1].  NOT recommended for real measurements;
+    [0, max_raw_value] → [0, 1].  NOT recommended for real measurements;
     use a step wedge whenever possible.
+
+    max_raw_value is resolved from config["scanner"]["max_raw_value"] when
+    explicitly set, otherwise from config["scanner"]["bit_depth"].
     """
-    from tvi.calibration.scanner_linearization import fit_scanner_calibration
-    max_val = (1 << bit_depth) - 1
+    from tvi.calibration.scanner_linearization import (
+        fit_scanner_calibration, resolve_max_raw_value,
+    )
+    max_val = resolve_max_raw_value(config)
     # Two-point linear: 0 → 0, max_val → 1
     raw = np.array([0.0, float(max_val)])
     nom = np.array([0.0, 1.0])
@@ -127,7 +154,7 @@ def calibrate_from_wedge(wedge_path: Path, config: dict):
             "Wedge TIFF has no manifest — cannot extract patches automatically. "
             "Using identity calibration instead."
         )
-        return identity_calibration(config["scanner"]["bit_depth"])
+        return identity_calibration(config)
     raw_counts = measure_wedge_counts(
         tiff.array, tiff.manifest, channel_idx=ch_idx,
         erosion_margin=config["measurement"]["patch_erosion_margin"],
@@ -143,6 +170,8 @@ def calibrate_from_wedge(wedge_path: Path, config: dict):
 def main() -> int:
     args = parse_args()
     config = DEMO_CONFIG if args.demo else _load_config(args.config)
+    if not args.demo:
+        _warn_if_template_config(config, args.config)
     results_dir = Path(args.results_dir)
     results_dir.mkdir(parents=True, exist_ok=True)
     scan_path = Path(args.scan)
@@ -154,7 +183,7 @@ def main() -> int:
     # ---- Scanner calibration ----
     if args.no_wedge:
         log.warning("--no_wedge: using identity calibration (not recommended for real data).")
-        calibration = identity_calibration(config["scanner"]["bit_depth"])
+        calibration = identity_calibration(config)
     elif args.wedge:
         log.info("Calibrating scanner from wedge: %s", args.wedge)
         calibration = calibrate_from_wedge(Path(args.wedge), config)
@@ -169,7 +198,7 @@ def main() -> int:
             calibration = calibrate_from_wedge(wedge_files[0], config)
         else:
             log.warning("No wedge found. Using identity calibration.")
-            calibration = identity_calibration(config["scanner"]["bit_depth"])
+            calibration = identity_calibration(config)
 
     # ---- Load and measure scan ----
     from tvi.io.tiff_io import load_tiff

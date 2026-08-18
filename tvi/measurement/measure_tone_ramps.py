@@ -10,13 +10,13 @@ Responsibilities
 * Detect fiducial marks and geometrically align each scan to a reference grid.
 * Extract patch interior regions (with erosion margin) for each tone step.
 * Compute per-patch mean reflectance in the correct scanner channel.
-* Accumulate results over 3 sheets × 3 scans as required by the benchmark.
+* Accumulate results over 3 sheets x 3 scans as required by the benchmark.
 
 Data classes
 ------------
 PatchReflectance   — single patch, single scan measurement
 MeasuredSheet      — all tone steps for one channel on one scanned sheet
-ReplicateSet       — all sheets × scans for one (printer, method, channel)
+ReplicateSet       — all sheets x scans for one (printer, method, channel)
 
 LIBRARIES USED
 --------------
@@ -203,14 +203,13 @@ def measure_sheet(
         gray = _warp_gray(gray, scan_fids, ref_fiducials, arr.dtype)
     # else: no warp (first scan used as reference)
 
-    # --- Apply scanner linearisation ---
-    # gray is still in raw counts at this point
-    if "generated_targets" in str(tiff.path):
-        r_image = gray.astype(np.float64)
-        if np.issubdtype(gray.dtype, np.integer):
-            r_image /= np.iinfo(gray.dtype).max
-        else:
-            r_image = calibration.apply(gray)# reflectance image in [0, 1]
+    """
+        Fix : measure_sheet() crashes on every real scan or skips calibration step.
+        Real scans (scans/method_DBS/sheet1_scan.tif) never contain the substring
+        "generated_targets", so r_images is never assigned and thus subsequent NameError
+        is raised when tried to access r_image.
+    """
+    r_image = calibration.apply(gray)
 
     # --- Extract patch reflectances from manifest ---
     patches_meta = _get_patches_from_manifest(manifest)
