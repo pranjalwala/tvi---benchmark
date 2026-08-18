@@ -2,6 +2,7 @@ from .scanner_linearization import (
     ScannerCalibration,
     fit_scanner_calibration,
     measure_wedge_counts,
+    resolve_max_raw_value,
 )
 from .transfer_function import (
     TransferFunction,
@@ -16,6 +17,7 @@ __all__ = [
     "ScannerCalibration",
     "fit_scanner_calibration",
     "measure_wedge_counts",
+    "resolve_max_raw_value",
     "TransferFunction",
     "fit_transfer_function",
     "evaluate_transfer_function",
