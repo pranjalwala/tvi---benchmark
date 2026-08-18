@@ -53,6 +53,35 @@ class ScannerCalibration:
         return np.clip(r, 0.0, 1.0)
 
 
+def resolve_max_raw_value(config: dict) -> int:
+    """
+
+    The config comment for scanner.max_raw_value mentions that, "Maximum raw integer value 
+        for this bit depth (2^bit_depth - 1). Leave as null to auto-compute from bit_depth.",
+    However every identity-calibration fallback was hardcoded to (1 << bit_depth) - 1, and never looked
+    at max_raw_value.
+
+    Solution : Resolve the maximum raw scanner integer value for a device config.
+
+    Honors an explicit `scanner.max_raw_value` override when present and
+    non-null; otherwise falls back to `2**bit_depth - 1`.
+
+    Parameters
+    ----------
+    config : device config dict (must contain config["scanner"]["bit_depth"];
+             config["scanner"]["max_raw_value"] is optional)
+
+    Returns
+    -------
+    int : maximum raw integer value for this scanner
+    """
+    scanner_cfg = config.get("scanner", {})
+    configured = scanner_cfg.get("max_raw_value")
+    if configured is not None:
+        return int(configured)
+    return (1 << int(scanner_cfg["bit_depth"])) - 1
+
+
 def fit_scanner_calibration(
     raw_counts: np.ndarray,
     nominal_reflectances: np.ndarray,
