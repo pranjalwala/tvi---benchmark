@@ -74,7 +74,8 @@ log = logging.getLogger("batch_tvi")
 DEMO_CONFIG = {
     "printer": {"label": "Demo", "print_dpi": 200, "channels": ["C", "M", "Y", "K"]},
     "scanner": {"capture_dpi": 200, "bit_depth": 8,
-                "channel_map": {"K": 1, "C": 0, "M": 1, "Y": 2}},
+                "channel_map": {"K": 1, "C": 0, "M": 1, "Y": 2},
+                "max_raw_value": None},
     "measurement": {"tone_steps": [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100],
                     "patch_erosion_margin": 0.10, "n_fiducials": 4,
                     "n_sheets": 3, "n_scans": 3},
@@ -84,6 +85,8 @@ DEMO_CONFIG = {
     "yule_nielsen": {"fit_steps": [70, 80, 90], "n_min": 1.0, "n_max": 4.0, "n_init": None},
     "output": {"results_dir": "results", "ci_level": 0.95},
 }
+
+_TEMPLATE_PLACEHOLDER_LABELS = {"MyScannerModel", "MyPrinterModel"}
 
 
 def parse_args() -> argparse.Namespace:
@@ -110,10 +113,30 @@ def parse_args() -> argparse.Namespace:
     return p.parse_args()
 
 
+def _warn_if_template_config(config: dict, config_path: str) -> None:
+    """
+    Warn if the loaded config still carries placeholder device_template.yaml
+    labels — --config defaults to the template, so forgetting to point it at
+    an edited copy would otherwise silently run against placeholder values.
+    """
+    scanner_label = config.get("scanner", {}).get("label")
+    printer_label = config.get("printer", {}).get("label")
+    if scanner_label in _TEMPLATE_PLACEHOLDER_LABELS or printer_label in _TEMPLATE_PLACEHOLDER_LABELS:
+        log.warning(
+            "Config '%s' still has placeholder device_template.yaml labels "
+            "(scanner=%r, printer=%r). If this wasn't intentional, copy "
+            "configs/device_template.yaml to configs/my_lab.yaml, fill in "
+            "your real device parameters, and pass --config configs/my_lab.yaml.",
+            config_path, scanner_label, printer_label,
+        )
+
+
 def main() -> int:
     args = parse_args()
 
     config = DEMO_CONFIG if args.demo else _load_config(args.config)
+    if not args.demo:
+        _warn_if_template_config(config, args.config)
     channels: list[str] = args.channels or config["printer"]["channels"]
     printer_label: str = config["printer"]["label"]
     results_dir = Path(args.results_dir)
@@ -292,11 +315,11 @@ def _calibrate_from_wedge_dir(wedge_dir: Path, config: dict):
     wedge_files = sorted(wedge_dir.glob("*.tif")) + sorted(wedge_dir.glob("*.tiff"))
     if not wedge_files:
         log.warning("No wedge TIFFs in %s — using identity calibration.", wedge_dir)
-        return _identity_calibration(config["scanner"]["bit_depth"])
+        return _identity_calibration(config)
     tiff = load_tiff(wedge_files[0])
     if not tiff.manifest or "patches" not in tiff.manifest:
         log.warning("Wedge has no manifest — using identity calibration.")
-        return _identity_calibration(config["scanner"]["bit_depth"])
+        return _identity_calibration(config)
     ch_idx = config["scanner"]["channel_map"].get("K", 1)
     nominals = np.array(config["calibration"]["step_wedge_nominals"])
     raw = measure_wedge_counts(tiff.array, tiff.manifest, channel_idx=ch_idx,
@@ -307,9 +330,18 @@ def _calibrate_from_wedge_dir(wedge_dir: Path, config: dict):
     )
 
 
-def _identity_calibration(bit_depth: int):
-    from tvi.calibration.scanner_linearization import fit_scanner_calibration
-    max_val = float((1 << bit_depth) - 1)
+def _identity_calibration(config: dict):
+    """
+    Identity scanner calibration: raw counts -> reflectance via a simple
+    two-point linear map [0, max_raw_value] -> [0, 1].
+
+    max_raw_value is resolved from config["scanner"]["max_raw_value"] when
+    explicitly set, otherwise from config["scanner"]["bit_depth"].
+    """
+    from tvi.calibration.scanner_linearization import (
+        fit_scanner_calibration, resolve_max_raw_value,
+    )
+    max_val = float(resolve_max_raw_value(config))
     return fit_scanner_calibration(
         np.array([0.0, max_val]), np.array([0.0, 1.0]), degree=1,
     )
